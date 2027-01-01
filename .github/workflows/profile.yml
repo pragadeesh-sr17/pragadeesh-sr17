@@ -1,0 +1,46 @@
+name: Refresh profile visuals
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * *'
+  push:
+    paths:
+      - '.github/workflows/profile.yml'
+permissions:
+  contents: write
+jobs:
+  visuals:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Platane/snk/svg-only@v3
+        with:
+          github_user_name: ${{ github.repository_owner }}
+          outputs: assets/snake.svg?palette=github-dark
+      - name: Generate contribution skyline and UTC clock
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api graphql -f query='query($login:String!){user(login:$login){contributionsCollection{contributionCalendar{weeks{contributionDays{contributionCount}}}}}}' -f login="${GITHUB_REPOSITORY_OWNER}" > /tmp/calendar.json
+          python3 - <<'PY'
+          import json, datetime
+          from pathlib import Path
+          weeks=json.load(open('/tmp/calendar.json'))['data']['user']['contributionsCollection']['contributionCalendar']['weeks']
+          cells=[(i,j,d['contributionCount']) for i,w in enumerate(weeks) for j,d in enumerate(w['contributionDays'])]
+          peak=max([n for _,_,n in cells]+[1])
+          parts=['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 360"><rect width="1100" height="360" rx="18" fill="#0b1220"/><text x="30" y="32" fill="#22d3ee" font-family="monospace" font-size="18">CONTRIBUTION SKYLINE / PUBLIC ACTIVITY</text>']
+          for i,j,n in sorted(cells,key=lambda c:c[0]+c[1]):
+              x=35+i*18+j*8;y=155+j*17-i*.9;h=3+90*n/peak
+              color='#22d3ee' if n else '#263449'
+              parts.append(f'<path d="M{x} {y-h}l8 -5 12 5 -8 5z" fill="{color}"/><path d="M{x} {y-h}l12 5v{h}l-12 -5z" fill="#155e75"/><path d="M{x+12} {y-h+5}l8 -5v{h}l-8 5z" fill="#59449a"/>')
+          parts.append('</svg>')
+          Path('assets/skyline.svg').write_text(''.join(parts))
+          now=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
+          Path('assets/clock.svg').write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 75"><rect width="600" height="75" rx="12" fill="#0b1220"/><text x="300" y="25" text-anchor="middle" fill="#a78bfa" font-family="monospace" font-size="13">LAST TELEMETRY SYNC</text><text x="300" y="53" text-anchor="middle" fill="#22d3ee" font-family="monospace" font-size="22">{now}</text></svg>')
+          PY
+      - name: Publish generated graphics
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add assets/snake.svg assets/skyline.svg assets/clock.svg
+          git diff --cached --quiet || (git commit -m "Refresh profile visuals" && git push)
