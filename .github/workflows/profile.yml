@@ -8,11 +8,16 @@ on:
       - '.github/workflows/profile.yml'
 permissions:
   contents: write
+concurrency:
+  group: profile-visuals-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   visuals:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: Platane/snk/svg-only@v3
         with:
           github_user_name: ${{ github.repository_owner }}
@@ -43,4 +48,15 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add assets/snake.svg assets/skyline.svg assets/clock.svg
-          git diff --cached --quiet || (git commit -m "Refresh profile visuals" && git push)
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git commit -m "Refresh profile visuals"
+          for attempt in 1 2 3; do
+            git pull --rebase origin main
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
